@@ -53,7 +53,7 @@ O mesmo app atende **dois públicos**:
     <td align="center"><img src="docs/screenshots/sacola.png" width="165" alt="Sacola com endereço, pagamento e total"><br><sub><b>Sacola</b></sub></td>
     <td align="center"><img src="docs/screenshots/login.png" width="165" alt="Login pedido só ao finalizar a compra"><br><sub><b>Login ao finalizar</b></sub></td>
     <td align="center"><img src="docs/screenshots/pedidos_cliente.png" width="165" alt="Acompanhamento dos pedidos"><br><sub><b>Acompanhar pedido</b></sub></td>
-    <td></td>
+    <td align="center"><img src="docs/screenshots/ranking.png" width="165" alt="Ranking das lojas por avaliação"><br><sub><b>Ranking das lojas</b></sub></td>
   </tr>
 </table>
 
@@ -156,7 +156,6 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
-    direction LR
     state "Aguardando pagamento" as AP
     state "Pago, aguardando a loja" as PA
     state "Em preparo" as EP
