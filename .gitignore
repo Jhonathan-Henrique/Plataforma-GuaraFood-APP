@@ -1,0 +1,49 @@
+# ---------- Segredos: nunca versionar ----------
+# Configuração do Firebase de cada desenvolvedor
+google-services.json
+.firebaserc
+*service-account*.json
+*serviceAccount*.json
+*firebase-adminsdk*.json
+.env
+.env.*
+.secret.local
+# Só escolhe o pagamento de teste. Chaves e tokens ficam no Secret Manager.
+!functions/.env
+
+# Assinatura do app
+*.jks
+*.keystore
+*.p12
+*.pem
+keystore.properties
+signing.properties
+
+# Caminhos desta máquina
+local.properties
+
+# ---------- Gerados pelo build ----------
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.hprof
+output-metadata.json
+
+# ---------- Cloud Functions ----------
+node_modules/
+functions/lib/
+functions/.test-build/
+*.log
+.firebase/
+
+# ---------- IDE e sistema ----------
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini

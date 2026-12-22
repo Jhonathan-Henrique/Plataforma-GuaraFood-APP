@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Projeto de mentira, no lugar do google-services.json. O prefixo "demo-" faz o Firebase aceitar só os emuladores,
+    então esta versão nunca alcança os dados reais. Nenhum valor aqui é secreto.
+-->
+<resources>
+    <string name="project_id" translatable="false">demo-guarafood</string>
+    <string name="google_app_id" translatable="false">1:123456789012:android:abcdef1234567890</string>
+    <string name="google_api_key" translatable="false">chave-falsa-para-os-emuladores</string>
+    <string name="gcm_defaultSenderId" translatable="false">123456789012</string>
+</resources>

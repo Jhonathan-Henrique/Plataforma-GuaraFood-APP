@@ -1,0 +1,150 @@
+rules_version = '2';
+
+// Regras do GuaraFood. Valores em dinheiro são sempre inteiros, em centavos.
+// O que não estiver liberado aqui é negado.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isUser(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+    function storePath(storeId) {
+      return /databases/$(database)/documents/stores/$(storeId);
+    }
+    function changesOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+    function isText(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength;
+    }
+    function isMoney(value) {
+      return value is int && value >= 0 && value <= 10000000;
+    }
+
+    // ---------- Usuários: cada um vê e edita apenas o próprio documento ----------
+    match /users/{uid} {
+      allow read: if isUser(uid);
+
+      // Toda conta nasce como cliente.
+      allow create: if isUser(uid)
+        && request.resource.data.keys().hasOnly(['name', 'email', 'role'])
+        && isText(request.resource.data.name, 100)
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'CUSTOMER';
+
+      allow update: if isUser(uid) && (renames() || becomesMerchant(uid));
+
+      function renames() {
+        return changesOnly(['name']) && isText(request.resource.data.name, 100);
+      }
+      // Só vira lojista quem cria a própria loja na mesma transação. Nenhum outro papel é aceito.
+      function becomesMerchant(uid) {
+        return changesOnly(['role', 'storeId'])
+          && resource.data.role == 'CUSTOMER'
+          && request.resource.data.role == 'MERCHANT'
+          && request.resource.data.storeId is string
+          && !exists(storePath(request.resource.data.storeId))
+          && getAfter(storePath(request.resource.data.storeId)).data.ownerId == uid;
+      }
+    }
+
+    // ---------- Lojas: leitura pública, escrita só do dono ----------
+    match /stores/{storeId} {
+      allow read: if true;
+
+      // Uma loja por conta: o documento do dono precisa apontar para ela.
+      allow create: if isUser(request.resource.data.ownerId)
+        && getAfter(userPath(request.auth.uid)).data.role == 'MERCHANT'
+        && getAfter(userPath(request.auth.uid)).data.storeId == storeId
+        && request.resource.data.rating == 0
+        && request.resource.data.reviewCount == 0
+        && request.resource.data.createdAt == request.time
+        && !('promoFreeUntil' in request.resource.data)
+        && isValidStore(request.resource.data);
+
+      // Nota, avaliações, dono e as datas que definem a isenção de comissão não podem ser mudados pelo lojista.
+      allow update: if isUser(resource.data.ownerId)
+        && changesOnly(['name', 'neighborhood', 'address', 'phone', 'category',
+                        'deliveryMinMinutes', 'deliveryMaxMinutes', 'deliveryFee', 'isOpen'])
+        && isValidStore(request.resource.data);
+
+      function isValidStore(store) {
+        return store.keys().hasOnly(['ownerId', 'name', 'neighborhood', 'address', 'phone', 'category', 'rating',
+                                     'reviewCount', 'deliveryMinMinutes', 'deliveryMaxMinutes', 'deliveryFee',
+                                     'isOpen', 'createdAt', 'promoFreeUntil'])
+          && isText(store.name, 60)
+          && isText(store.neighborhood, 60)
+          && isText(store.address, 120)
+          && isText(store.phone, 20)
+          && isText(store.category, 20)
+          && store.deliveryMinMinutes is int && store.deliveryMinMinutes > 0
+          && store.deliveryMaxMinutes is int && store.deliveryMaxMinutes >= store.deliveryMinMinutes
+          && store.deliveryMaxMinutes <= 240
+          && isMoney(store.deliveryFee)
+          && store.isOpen is bool;
+      }
+
+      // Chave Pix: nunca fica no documento público da loja.
+      match /private/payout {
+        allow read: if isUser(get(storePath(storeId)).data.ownerId);
+        allow create, update: if isUser(getAfter(storePath(storeId)).data.ownerId)
+          && request.resource.data.keys().hasOnly(['pixKey'])
+          && isText(request.resource.data.pixKey, 77);
+      }
+
+      // Aparelhos que recebem o alerta de novo pedido. O id do documento é o da instalação do app.
+      match /devices/{installationId} {
+        allow create, update: if isUser(get(storePath(storeId)).data.ownerId)
+          && installationId.size() <= 200
+          && request.resource.data.keys().hasOnly(['updatedAt'])
+          && request.resource.data.updatedAt == request.time;
+      }
+
+      match /menuItems/{itemId} {
+        allow create: if isUser(get(storePath(storeId)).data.ownerId)
+          && request.resource.data.orderCount == 0
+          && isValidItem(request.resource.data);
+        allow update: if isUser(get(storePath(storeId)).data.ownerId)
+          && request.resource.data.orderCount == resource.data.orderCount
+          && isValidItem(request.resource.data);
+        allow delete: if isUser(get(storePath(storeId)).data.ownerId);
+
+        function isValidItem(item) {
+          return item.keys().hasOnly(['storeId', 'name', 'description', 'price', 'promoPrice', 'category', 'section',
+                                      'orderCount', 'isAvailable', 'photoUrl', 'videoUrl', 'options'])
+            && item.storeId == storeId
+            && isText(item.name, 60)
+            && item.description is string && item.description.size() <= 300
+            && isMoney(item.price) && item.price > 0
+            && (item.promoPrice == null
+                || (isMoney(item.promoPrice) && item.promoPrice > 0 && item.promoPrice < item.price))
+            && isText(item.category, 20)
+            && isText(item.section, 40)
+            && item.isAvailable is bool
+            && item.options is list && item.options.size() <= 30;
+        }
+      }
+    }
+
+    // Leitura pública do cardápio, inclusive na consulta que reúne todas as lojas.
+    match /{path=**}/menuItems/{itemId} {
+      allow read: if true;
+    }
+
+    // ---------- Pedidos: visíveis só para o cliente e para a loja ----------
+    // Nenhum app grava aqui. Valores, comissão, pagamento e status só mudam pelas Cloud Functions (pasta functions/),
+    // que usam acesso de administrador e não passam por estas regras.
+    match /orders/{orderId} {
+      allow read: if request.auth != null
+        && (resource.data.customerId == request.auth.uid || isMyStore(resource.data.storeId));
+      allow write: if false;
+
+      function isMyStore(storeId) {
+        return get(userPath(request.auth.uid)).data.get('storeId', '') == storeId;
+      }
+    }
+  }
+}
